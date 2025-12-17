@@ -1,0 +1,49 @@
+# Production Kafka Streaming Configuration
+# Use: docker-compose -f docker-compose.yml -f docker-compose.production.yml up -d
+
+services:
+  # Production Producer - Generates transaction stream
+  transaction-producer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: securestream-producer
+    environment:
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - CYBORGDB_API_KEY=${CYBORGDB_API_KEY}
+      - ENVIRONMENT=production
+    volumes:
+      - ./src:/app/src
+      - ./logs/producer:/app/logs
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - securestream
+    command: python -m src.streaming.transaction_producer
+    restart: unless-stopped
+
+  # Production Consumer - Real-time fraud detection
+  fraud-consumer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: securestream-consumer
+    environment:
+      - CYBORGDB_URL=http://cyborgdb:8000
+      - CYBORGDB_API_KEY=${CYBORGDB_API_KEY}
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - ENVIRONMENT=production
+    volumes:
+      - ./src:/app/src
+      - ./logs/consumer:/app/logs
+    depends_on:
+      kafka:
+        condition: service_healthy
+      cyborgdb:
+        condition: service_started
+    networks:
+      - securestream
+    command: python -m src.streaming.fraud_consumer
+    restart: unless-stopped
+

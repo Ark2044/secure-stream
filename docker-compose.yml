@@ -1,0 +1,158 @@
+services:
+  # PostgreSQL - Backing store for CyborgDB
+  postgres:
+    image: postgres:15-alpine
+    container_name: securestream-postgres
+    environment:
+      POSTGRES_DB: cyborgdb
+      POSTGRES_USER: cyborguser
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cyborgpass123}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cyborguser -d cyborgdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - securestream
+
+  # CyborgDB Service - Encrypted Vector Database
+  cyborgdb:
+    image: cyborginc/cyborgdb-service:latest
+    container_name: securestream-cyborgdb
+    environment:
+      CYBORGDB_API_KEY: ${CYBORGDB_API_KEY}
+      CYBORGDB_DB_TYPE: postgres
+      CYBORGDB_CONNECTION_STRING: "host=postgres port=5432 dbname=cyborgdb user=cyborguser password=${POSTGRES_PASSWORD:-cyborgpass123}"
+      PORT: "8000"
+    ports:
+      - "8000:8000"
+    volumes:
+      - cyborgdb_data:/home/cyborguser/.cyborgdb
+      - ./logs/cyborgdb:/app/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - securestream
+
+  # Zookeeper - Required for Kafka
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: securestream-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_logs:/var/lib/zookeeper/log
+    networks:
+      - securestream
+
+  # Kafka - Transaction Streaming
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: securestream-kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+      - "9094:9093"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_COMPRESSION_TYPE: snappy
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+    networks:
+      - securestream
+
+  # SecureStream API - Fraud Detection Service
+  securestream-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: securestream-api
+    environment:
+      - CYBORGDB_URL=http://cyborgdb:8000
+      - CYBORGDB_API_KEY=${CYBORGDB_API_KEY}
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - POSTGRES_CONNECTION_STRING=postgresql://cyborguser:${POSTGRES_PASSWORD:-cyborgpass123}@postgres:5432/cyborgdb
+      - ENVIRONMENT=production
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./src:/app/src
+      - ./demo:/app/demo
+      - ./tests:/app/tests
+      - ./models:/app/models
+      - ./logs/api:/app/logs
+    depends_on:
+      - cyborgdb
+      - kafka
+    networks:
+      - securestream
+    command: uvicorn src.api.main:app --host 0.0.0.0 --port 8080 --reload
+
+  # Prometheus - Metrics Collection
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: securestream-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+    networks:
+      - securestream
+
+  # Grafana - Metrics Visualization
+  grafana:
+    image: grafana/grafana:latest
+    container_name: securestream-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ./monitoring/grafana_dashboard.json:/etc/grafana/provisioning/dashboards/securestream.json
+      - ./monitoring/grafana_datasource.yml:/etc/grafana/provisioning/datasources/prometheus.yml
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - securestream
+
+networks:
+  securestream:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  cyborgdb_data:
+  zookeeper_data:
+  zookeeper_logs:
+  kafka_data:
+  prometheus_data:
+  grafana_data:

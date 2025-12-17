@@ -1,0 +1,23 @@
+# Prometheus configuration for SecureStream monitoring
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # SecureStream API metrics
+  - job_name: 'securestream-api'
+    static_configs:
+      - targets: ['securestream-api:8081']
+    metrics_path: '/metrics'
+  
+  # CyborgDB metrics (if exposed)
+  - job_name: 'cyborgdb'
+    static_configs:
+      - targets: ['cyborgdb:8000']
+    metrics_path: '/metrics'
+  
+  # Kafka metrics (if JMX exporter is configured)
+  - job_name: 'kafka'
+    static_configs:
+      - targets: ['kafka:9092']
