@@ -15,10 +15,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
 COPY src/ ./src/
-COPY models/ ./models/
 
-# Create logs directory
-RUN mkdir -p /app/logs
+# Create necessary directories (models will auto-download)
+RUN mkdir -p /app/logs /app/models
 
 # Expose API port
 EXPOSE 8080
