@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     # CyborgDB Configuration
     cyborgdb_url: str = Field(default="http://localhost:8000", env="CYBORGDB_URL")
     cyborgdb_api_key: str = Field(..., env="CYBORGDB_API_KEY")
+    cyborgdb_index_key: Optional[str] = Field(default=None, env="CYBORGDB_INDEX_KEY")
     
     # Database Configuration
     postgres_connection_string: str = Field(
@@ -33,7 +34,7 @@ class Settings(BaseSettings):
     model_cache_dir: str = Field(default="./models", env="MODEL_CACHE_DIR")
     
     # Fraud Detection Configuration
-    fraud_threshold: float = Field(default=0.75, env="FRAUD_THRESHOLD")
+    fraud_threshold: float = Field(default=0.35, env="FRAUD_THRESHOLD")
     similarity_top_k: int = Field(default=10, env="SIMILARITY_TOP_K")
     risk_score_weights_similarity: float = Field(default=0.6, env="RISK_SCORE_WEIGHTS_SIMILARITY")
     risk_score_weights_behavioral: float = Field(default=0.4, env="RISK_SCORE_WEIGHTS_BEHAVIORAL")

@@ -31,19 +31,20 @@ class CyborgDBClient:
     - Performance monitoring
     """
     
-    def __init__(self, base_url: Optional[str] = None, api_key: Optional[str] = None):
+    def __init__(self, base_url: Optional[str] = None, api_key: Optional[str] = None, index_key: Optional[str] = None):
         """
         Initialize CyborgDB client
         
         Args:
             base_url: CyborgDB service URL (defaults to settings)
             api_key: CyborgDB API key (defaults to settings)
+            index_key: Encryption key for the index (defaults to settings)
         """
         self.base_url = base_url or settings.cyborgdb_url
         self.api_key = api_key or settings.cyborgdb_api_key
         self.index_name = "fraud_patterns"
         self.dimension = settings.embedding_dimension
-        self.index_key = None  # Will be set during initialization
+        self.index_key = index_key or settings.cyborgdb_index_key  # Use provided or from settings
         
         if not CYBORGDB_AVAILABLE:
             logger.warning("Running in mock mode - CyborgDB SDK not installed")
@@ -62,8 +63,14 @@ class CyborgDBClient:
             try:
                 logger.info(f"Creating index: {self.index_name}")
                 
-                # Generate encryption key for the index
-                self.index_key = self.client.generate_key(save=True)
+                # Use provided index key or generate one
+                if not self.index_key:
+                    logger.warning("No index key provided, generating new key (this may cause issues on restart)")
+                    self.index_key = self.client.generate_key(save=False)
+                elif isinstance(self.index_key, str):
+                    # Convert hex string to bytes
+                    self.index_key = bytes.fromhex(self.index_key)
+                    logger.info("Converted hex string index key to bytes")
                 
                 # Create index with the correct parameters
                 self.index = self.client.create_index(
@@ -77,8 +84,6 @@ class CyborgDBClient:
                 error_msg = str(e)
                 if "already exists" in error_msg.lower() or "duplicate" in error_msg.lower():
                     logger.info(f"Index already exists, attempting to load: {self.index_name}")
-                    # Load the key that was previously saved
-                    self.index_key = self.client.generate_key(save=True)
                     try:
                         self.index = self.client.load_index(self.index_name, self.index_key)
                         logger.info(f"Successfully loaded existing index: {self.index_name}")
@@ -92,14 +97,13 @@ class CyborgDBClient:
                             except:
                                 pass  # Index might not exist or delete might fail
                             
-                            # Create fresh index with new key
-                            self.index_key = self.client.generate_key(save=True)
+                            # Create fresh index with the persistent key
                             self.index = self.client.create_index(
                                 index_name=self.index_name,
                                 index_key=self.index_key,
                                 metric="cosine"
                             )
-                            logger.info(f"Recreated index '{self.index_name}' with new key")
+                            logger.info(f"Recreated index '{self.index_name}' with persistent key")
                         else:
                             raise
                 else:

@@ -91,6 +91,7 @@ services:
     environment:
       - CYBORGDB_URL=http://cyborgdb:8000
       - CYBORGDB_API_KEY=${CYBORGDB_API_KEY}
+      - CYBORGDB_INDEX_KEY=${CYBORGDB_INDEX_KEY}
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
       - POSTGRES_CONNECTION_STRING=postgresql://cyborguser:${POSTGRES_PASSWORD:-cyborgpass123}@postgres:5432/cyborgdb
       - ENVIRONMENT=production

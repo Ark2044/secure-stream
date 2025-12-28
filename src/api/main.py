@@ -4,6 +4,7 @@ FastAPI application for SecureStream fraud detection
 import logging
 from contextlib import asynccontextmanager
 from typing import Dict, Any, List
+import numpy as np
 
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -116,11 +117,40 @@ async def initialize_fraud_patterns(vector_ops: VectorOperations, fraud_detector
         fraud_patterns_obj = FraudPatterns()
         patterns = fraud_patterns_obj.get_all_patterns()
         
-        # Patterns are already loaded by vector_ops during initialization
-        logger.info(f"Loaded {len(patterns)} fraud patterns successfully")
+        # Generate embeddings for all patterns
+        embedding_service = get_embedding_service()
+        
+        # Convert patterns to transaction format for embedding
+        pattern_embeddings = []
+        pattern_ids = []
+        pattern_metadata = []
+        
+        for pattern in patterns:
+            # Use pattern as transaction to generate embedding
+            embedding = embedding_service.generate_transaction_embedding(pattern)
+            pattern_embeddings.append(embedding)
+            
+            pattern_ids.append(pattern.get("pattern_id", pattern.get("id", f"pattern_{len(pattern_ids)}")))
+            pattern_metadata.append({
+                "pattern_type": pattern.get("pattern_type", "unknown"),
+                "severity": pattern.get("severity", "medium"),
+                "description": pattern.get("description", "")
+            })
+        
+        # Store in CyborgDB
+        embeddings_array = np.array(pattern_embeddings)
+        result = vector_ops.store_fraud_patterns(
+            embeddings=embeddings_array,
+            pattern_ids=pattern_ids,
+            pattern_metadata=pattern_metadata
+        )
+        
+        logger.info(f"Successfully stored {len(patterns)} fraud patterns in CyborgDB")
         
     except Exception as e:
         logger.error(f"Failed to initialize fraud patterns: {e}")
+        import traceback
+        logger.error(traceback.format_exc())
         # Don't fail startup - patterns can be loaded later
 
 
@@ -161,7 +191,7 @@ async def score_transaction(request: TransactionRequest):
         transaction = request.model_dump()
         
         # Score transaction
-        risk_assessment = await fraud_detector.detect_fraud(transaction)
+        risk_assessment = fraud_detector.score_transaction(transaction)
         
         # Record metrics
         elapsed = time.time() - start_time
@@ -170,19 +200,22 @@ async def score_transaction(request: TransactionRequest):
             duration=elapsed,
             status="success"
         )
-        metrics_collector.record_fraud_score(risk_assessment["fraud_score"])
+        metrics_collector.record_fraud_score(risk_assessment["risk_score"])
         
         logger.info(
             f"Scored transaction {transaction.get('transaction_id')} "
-            f"with fraud score {risk_assessment['fraud_score']:.3f} in {elapsed*1000:.2f}ms"
+            f"with risk score {risk_assessment['risk_score']:.3f} in {elapsed*1000:.2f}ms"
         )
         
         return FraudScoreResponse(
             transaction_id=risk_assessment["transaction_id"],
-            fraud_score=risk_assessment["fraud_score"],
-            matched_patterns=risk_assessment.get("matched_patterns", []),
+            risk_score=risk_assessment["risk_score"],
+            similarity_score=risk_assessment.get("similarity_score", 0.0),
+            behavioral_score=risk_assessment.get("behavioral_score", 0.0),
+            similar_patterns=risk_assessment.get("similar_patterns", []),
             risk_level=risk_assessment.get("risk_level", "LOW"),
-            processing_time_ms=elapsed * 1000
+            is_fraud=risk_assessment.get("is_fraud", False),
+            alert=risk_assessment.get("alert")
         )
         
     except Exception as e:
